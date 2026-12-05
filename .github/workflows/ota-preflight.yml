@@ -1,0 +1,37 @@
+name: OTA preparation (publication blocked)
+on:
+  schedule:
+    - cron: '0 9,18 * * *'
+  workflow_dispatch:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ota-preflight-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Offline contract and verification-order tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Report publication blockers
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## OTA is NOT enabled for publication
+          This is a preparation workflow, not a completed upstream sync.
+          No private key, write permission, signing job or release operation exists.
+          Real CVD acquisition, Android parser qualification, YARA license review,
+          signed-cache integration and endpoint probes remain mandatory.
+          See docs/STATUS.md and Linear ALI-51. Last good release is untouched.
+          EOF
+      - name: Prevent scheduled/manual run being mistaken for a qualified feed
+        if: github.event_name != 'pull_request'
+        run: |
+          echo '::error::OTA qualification incomplete; no upstream check or publication performed. See docs/STATUS.md.'
+          exit 1
