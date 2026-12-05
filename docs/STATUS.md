@@ -52,6 +52,7 @@ PR #1 was reviewed and extended in place, not recreated.
   Kotlin test compilation, actual CVD/Forge acquisition and Android build/unit
   tests have **not run/passed** for this revision. Previous PR check success
   applies to the earlier 11-test revision only.
+- Public-runner contract tests also PASS: [run 47526154872](https://github.com/elite5x/X-Security_OTA/actions/runs/47526154872). Acquisition/endpoint jobs were SKIPPED, not passed; no real data or Android result is implied.
 - No real candidate list exists yet. Intended outputs are `rules.yar`,
   `signatures.ndb`, `hashes.hsb`, then unsigned `definitions.json` for review.
   None is currently approved or signed; no `.sig` or versioned release exists.
