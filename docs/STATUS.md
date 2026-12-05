@@ -1,3 +1,91 @@
+# Infrastructure v1 progress — 2026-12-05 UTC
+
+Updated at 2026-12-05T13:37:49Z (actual sandbox UTC clock).
+**Incomplete, not a deployed feed. No public release signed or published.**
+
+## Current implementation (supersedes historical notes below)
+
+PR #1 was reviewed and extended in place, not recreated.
+
+- `tools/acquire.py` now runs FreshClam (not manual CVD download), disables
+  scripted updates to retain signed CVD containers, verifies/unpacks main/daily
+  using the existing helper, and records synchronization time, FreshClam/sigtool
+  versions, CVD header, hashes/sizes and all excluded file types. Acquisition
+  state lives under ignored `work/clam-state`, retained with GitHub cache restore
+  and save even when qualification fails. Cache is best-effort/evictable, never
+  authenticated publication state; every restored CVD is verified again.
+- Downloads DATA from pinned Forge Full release `20261129`. Enforces ZIP member,
+  expansion, symlink, path traversal, encryption, duplicate-name and size gates.
+  Only a single explicit rules file is accepted; unexpected layout blocks it.
+  No upstream script or rule executes. Full remains blocked pending reviewed
+  rule-level licenses/provenance and semantic audit; never substitutes Core.
+- `tools/ParserQualificationTest.kt` is copied into an ephemeral Client checkout
+  pinned to **16b3ee35a403dc9a1c9722c3d82178a7b36a218c**. It invokes the actual
+  Android NDB/HSB/YARA parsers and writes counters, failures and explicit
+  `publicationAuthorized=false`. Rejects ignored NDB target/symbolic-offset
+  semantics, zero-offset broadening, duplicates, partial parser loads and HSB
+  limits. This is an external qualification test, NOT a Client integration change.
+- Workflow has real opt-in acquire/qualify/build jobs and an endpoint probe job.
+  Enable repository variable `OTA_ACQUISITION_ENABLED=true` to run acquisition
+  outside PRs; configure `OTA_METADATA_PROBE_URL` to run real bounded 200→304
+  probes. Disabled jobs produce an honest disabled-channel summary, not perpetual
+  red cron or a healthy-feed claim. Failures after opt-in remain visible errors.
+- `tools/plan.py` verifies binary detached RSA-SHA256 signatures before parsing
+  previous metadata. Its pure planner returns no-change without version allocation
+  for identical kind/hash/size/min-app, otherwise increments. Bootstrap version
+  must be explicit. No last-good state writes or publication operations exist.
+  This API is not yet wired into a release orchestrator; candidate versions are
+  not being allocated by the scheduled acquisition job.
+- `tools/probe_metadata.py` checks every redirect against an exact HTTPS host
+  list and three-redirect/256 KiB budget. Query strings are not reported. It tests
+  transport only; it does not claim content authentication. This does NOT change
+  Android's allowlist. No real probe run has passed yet.
+
+## Tests run for this revision
+
+- `python3 -m unittest discover -s tests -v`: **18 PASS** locally.
+  Includes real OpenSSL ephemeral TEST-key binary signature/tamper verification,
+  no-op/monotonic version planning, synthetic ZIP safety/expansion tests, mocked
+  sigtool verification-before-unpack and manifest size/URL contract tests.
+- `python3 -m py_compile tools/*.py` and `git diff --check`: PASS.
+- Java/SDK/FreshClam/sigtool remain unavailable locally. New public-runner jobs,
+  Kotlin test compilation, actual CVD/Forge acquisition and Android build/unit
+  tests have **not run/passed** for this revision. Previous PR check success
+  applies to the earlier 11-test revision only.
+- No real candidate list exists yet. Intended outputs are `rules.yar`,
+  `signatures.ndb`, `hashes.hsb`, then unsigned `definitions.json` for review.
+  None is currently approved or signed; no `.sig` or versioned release exists.
+
+## Client integration / separate session required
+
+Client repo is accessible; HEAD verified at the pinned SHA above. This Arena
+session may commit/push only its assigned **mirror** branch. It must not create
+or switch to another branch, including in a second checkout. Therefore no Client
+PR was fabricated and no Client integration is claimed. Continue in a separate
+Arena session rooted at **elite5x/X-Security**, on its own assigned branch, and
+open a separate Client PR linked to mirror PR #1 and Linear ALI-51.
+
+That Client PR must implement the independent `XSEC_DEFINITIONS_MANIFEST_URL`,
+URL+key-bound atomically stored signed ETag cache with revalidation and one
+unconditional retry on invalid/missing 304 cache, worker/UI Official OTA status,
+and channel coexistence regression tests. Keep APK OTA/community sources intact.
+The current public key can technically verify both RSA signed manifests, but
+sharing it increases compromise scope and permits cross-protocol signing. Do not
+rotate silently; either explicitly approve shared-key scope with schema/channel
+checks or design a separate definitions key and APK-shipped migration. Mirror
+has no validated trusted production public key/key match yet, so no signing job
+is enabled. Protected environment/key matching and first-release human approval
+remain mandatory.
+
+Remaining mirror gaps: rule-level license/semantic review, real CVD corruption
+integration tests, endpoint validation, authenticated state orchestration,
+atomic metadata promotion after immutable release completion, and deployment
+recovery tests. Do not mark either PR complete until real integration gates pass.
+
+---
+
+# Historical initial audit (superseded where noted above)
+
 # OTA qualification status — 2026-12-05
 
 **NOT production-ready. No public release or signing performed.** Tracking: [ALI-51](https://linear.app/a23521745-hub/issue/ALI-51/x-security-dogrulanabilir-ota-mirror-ve-istemci-entegrasyonu).

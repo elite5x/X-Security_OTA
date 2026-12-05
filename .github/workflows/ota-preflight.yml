@@ -1,4 +1,4 @@
-name: OTA preparation (publication blocked)
+name: OTA Infrastructure v1 candidate evaluation
 on:
   schedule:
     - cron: '0 9,18 * * *'
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ota-preflight-${{ github.ref }}
+  group: ota-candidates-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   contract-tests:
@@ -17,21 +17,99 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Offline contract and verification-order tests
-        run: python3 -m unittest discover -s tests -v
-      - name: Report publication blockers
+      - run: python3 -m unittest discover -s tests -v
+      - name: Describe channel state without a deliberately failing cron
+        env:
+          ACQUISITION_ENABLED: ${{ vars.OTA_ACQUISITION_ENABLED }}
+        run: |
+          if [ "$ACQUISITION_ENABLED" != true ]; then
+            echo '::notice::OTA acquisition is disabled. No upstream check performed; this is not a healthy-feed result.'
+          fi
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Channel state: not published
+          This workflow evaluates candidates only; signing/publication is disabled.
+          Acquisition runs only with OTA_ACQUISITION_ENABLED=true, outside PRs.
+          Missing opt-in is a disabled state, not successful feed qualification.
+          First release requires candidate review and human approval.
+          GitHub schedules may be delayed/skipped; exact times are not guaranteed.
+          EOF
+  endpoint-probe:
+    if: github.event_name != 'pull_request' && vars.OTA_METADATA_PROBE_URL != ''
+    needs: contract-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Probe real 200 to 304 and client redirect budget
+        env:
+          PROBE_URL: ${{ vars.OTA_METADATA_PROBE_URL }}
+        run: python3 -m tools.probe_metadata "$PROBE_URL"
+  acquire-and-qualify:
+    if: github.event_name != 'pull_request' && vars.OTA_ACQUISITION_ENABLED == 'true'
+    needs: contract-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: elite5x/X-Security
+          ref: 16b3ee35a403dc9a1c9722c3d82178a7b36a218c
+          path: work/client
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore FreshClam state (untrusted; every container reverified)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: work/clam-state
+          key: clam-cvd-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            clam-cvd-v1-${{ github.ref_name }}-
+      - name: Install distribution ClamAV tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          mkdir -p work/clam-state
+      - name: Synchronize CVD and acquire fixed YARA Forge Full data
+        run: python3 -m tools.acquire --state work/clam-state --output work/evaluation
+      - name: Save synchronization state even when candidate qualification fails
+        if: always() && hashFiles('work/clam-state/*.cvd') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: work/clam-state
+          key: clam-cvd-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Run pinned Android parser qualification and build/unit tests
+        if: always() && hashFiles('work/evaluation/candidate/*') != ''
+        env:
+          XSEC_CANDIDATE: ${{ github.workspace }}/work/evaluation/candidate
+        run: |
+          cp tools/ParserQualificationTest.kt work/client/app/src/test/java/org/xsecurity/scanner/definitions/
+          cd work/client
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testStandardDebugUnitTest :app:assembleStandardDebug
+      - name: Preserve evaluation report (never deployable artifacts)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unapproved-evaluation-${{ github.run_id }}
+          path: |
+            work/evaluation/acquisition.json
+            work/evaluation/parser-qualification.json
+            work/client/app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Candidate summary
         if: always()
         run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
-          ## OTA is NOT enabled for publication
-          This is a preparation workflow, not a completed upstream sync.
-          No private key, write permission, signing job or release operation exists.
-          Real CVD acquisition, Android parser qualification, YARA license review,
-          signed-cache integration and endpoint probes remain mandatory.
-          See docs/STATUS.md and Linear ALI-51. Last good release is untouched.
-          EOF
-      - name: Prevent scheduled/manual run being mistaken for a qualified feed
-        if: github.event_name != 'pull_request'
-        run: |
-          echo '::error::OTA qualification incomplete; no upstream check or publication performed. See docs/STATUS.md.'
-          exit 1
+          echo '## Evaluation only — no signed candidate or public release' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Read acquisition and parser reports. Full requires per-rule license and semantic audit; counters alone cannot authorize publication.' >> "$GITHUB_STEP_SUMMARY"
+# Deliberately NO signing/write job. Matching trusted public key, protected
+# environment and explicit first-release approval are not established yet.
