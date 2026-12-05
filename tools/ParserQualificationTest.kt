@@ -1,6 +1,8 @@
 package org.xsecurity.scanner.definitions
 
 import java.io.File
+import java.security.MessageDigest
+import org.json.JSONArray
 import org.junit.Test
 import org.junit.Assert.assertTrue
 import org.json.JSONObject
@@ -12,7 +14,25 @@ import org.xsecurity.scanner.yara.YaraRuleParser
 class ParserQualificationTest {
     @Test fun candidateHasNoParserLoss() {
         val root = File(requireNotNull(System.getenv("XSEC_CANDIDATE")))
-        val report = JSONObject()
+        val report = JSONObject().put("clientCommit", "16b3ee35a403dc9a1c9722c3d82178a7b36a218c")
+        val files = JSONArray()
+        listOf("YARA" to "rules.yar", "CLAM_AV" to "signatures.ndb", "CLAM_HASHES" to "hashes.hsb").forEach { (kind, name) ->
+            val file = File(root, name)
+            if (file.isFile) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(65536)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
+                }
+                files.put(JSONObject().put("kind", kind).put("name", name).put("sizeBytes", file.length())
+                    .put("sha256", digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }))
+            }
+        }
+        report.put("files", files)
         val failures = mutableListOf<String>()
         fun gate(name: String, block: () -> Unit) {
             try { block() } catch (e: Exception) { failures += "$name: ${e.message}" }

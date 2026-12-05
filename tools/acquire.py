@@ -110,9 +110,9 @@ def main():
                     report['exclusions'].append(dict(container=name, **f))
                     continue
                 dest = candidate / ('signatures.ndb' if path.suffix == '.ndb' else 'hashes.hsb')
-                if dest.exists() and dest.stat().st_size + path.stat().st_size > 24 * 1024 * 1024:
+                if dest.exists() and dest.stat().st_size + path.stat().st_size + 1 > 24 * 1024 * 1024:
                     raise ValueError('combined ClamAV file exceeds client limit; no truncation allowed')
-                if path.stat().st_size > 24 * 1024 * 1024:
+                if path.stat().st_size + 1 > 24 * 1024 * 1024:
                     raise ValueError('ClamAV file exceeds client limit; no truncation allowed')
                 with dest.open('ab') as writer, path.open('rb') as reader:
                     shutil.copyfileobj(reader, writer)
@@ -133,6 +133,8 @@ def main():
         raise
     finally:
         report['finishedAt'] = datetime.now(timezone.utc).isoformat()
+        from tools.review import inventory
+        report['candidateFiles'] = inventory(out / 'candidate')
         (out / 'acquisition.json').write_text(json.dumps(report, indent=2) + '\n')
 
 

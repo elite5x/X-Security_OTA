@@ -239,3 +239,22 @@ until actual 200→304 and invalid-cache fallback tests pass.
    been signed or published by this work.
 
 Local validation: `python3 -m unittest discover -s tests -v`.
+
+## Review-gate continuation
+
+- Added strict schema/asset validation for authenticated previous manifests.
+- `tools/review.py` atomically creates non-clobbering **unsigned** review bundles.
+  Missing assets, failed acquisition, stale parser hashes/commit or missing
+  digest-bound license evidence block payload export. Review evidence is NOT a
+  signing authorization. A blocked bundle contains reports only. No-change
+  bundles contain neither payload nor unsigned manifest. All failure paths leave
+  existing review directories and publication state untouched.
+- Parser report now binds canonical files, exact sizes, SHA-256 and pinned Client
+  commit. Acquisition reports inventory candidate bytes even on failure.
+- Added `workflow_dispatch` input `evaluate=true` to request real unsigned
+  evaluation without changing repository variables. Publication remains absent.
+- Added a separate public-runner pinned Client baseline build/unit job; it is not
+  an Android integration change or candidate qualification result.
+- 25 local tests pass, including stale evidence, no-op output, rejection without
+  payload export, strict previous manifest and non-clobbering review tests.
+  Real public-runner outcomes for this revision must be recorded separately.

@@ -20,10 +20,8 @@ def verified_previous(manifest, signature, public_key):
                     '-signature', str(signature), str(manifest)],
                    check=True, capture_output=True)
     previous = json.loads(manifest.read_bytes())  # parse AFTER signature verification
-    if (previous.get('schemaVersion') != 1 or type(previous.get('defVersion')) is not int
-            or not 0 < previous['defVersion'] <= 2147483647):
-        raise ValueError('invalid previous manifest version')
-    return previous
+    from tools.manifest import validate
+    return validate(previous)
 
 
 def plan(directory, previous, minimum, bootstrap_version=None):
@@ -32,6 +30,8 @@ def plan(directory, previous, minimum, bootstrap_version=None):
             raise ValueError('first version requires explicit reviewed bootstrap version')
         version = bootstrap_version
     else:
+        from tools.manifest import validate
+        validate(previous)
         version = previous['defVersion']
     # Tag and version do not participate in content equality.
     candidate = build(directory, version, minimum, f'defs-{version}-000000000000')

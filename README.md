@@ -53,3 +53,11 @@ and publication remain incomplete/disabled.
 See the status document for the exact implemented scope and remaining gates.
 Do not supply private keys through chat or commit them. First publication needs
 an exact candidate/test report and explicit human approval.
+
+### İmzasız inceleme kapısı
+
+`tools/review.py` parser çıktısını Client commit’i ve aday hash’leriyle eşler;
+rapor/lisans eksikse yalnızca engel raporu üretir, payload dışa aktarmaz.
+`evaluate=true` manuel workflow girdisi gerçek edinimi talep eder; imzalama/yayın
+anlamına gelmez. Ayrı pinned Client baseline CI görevi build/unit testlerini
+çalıştırır; bu görev Client feed entegrasyonunun tamamlandığını göstermez.
