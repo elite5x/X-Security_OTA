@@ -39,6 +39,8 @@ def review(candidate, acquisition, parser, destination, minimum, previous=None,
     if acquisition.get('status') != 'evaluation-only':
         blockers.append('acquisition incomplete or failed')
     blockers.extend(acquisition.get('blockers', []))
+    if acquisition.get('candidateFiles') != files:
+        blockers.append('acquisition evidence does not match candidate bytes')
     if acquisition.get('clientCommit') != CLIENT_SHA:
         blockers.append('acquisition client commit mismatch')
     if (parser.get('clientCommit') != CLIENT_SHA or parser.get('failures') != ''

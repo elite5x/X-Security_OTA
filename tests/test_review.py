@@ -20,7 +20,7 @@ class ReviewTests(unittest.TestCase):
         for name in FILES.values():
             (self.data / name).write_bytes(b'synthetic test fixture')
         self.files = inventory(self.data)
-        self.acquisition = dict(status='evaluation-only', clientCommit=CLIENT_SHA, blockers=[])
+        self.acquisition = dict(status='evaluation-only', clientCommit=CLIENT_SHA, candidateFiles=self.files, blockers=[])
         self.parser = dict(clientCommit=CLIENT_SHA, failures='', files=self.files)
         self.licenses = dict(files=self.files, approved=True, reviewer='TEST ONLY', rules=['synthetic'])
 
@@ -66,6 +66,18 @@ class ReviewTests(unittest.TestCase):
     def test_incomplete_acquisition_cannot_pass(self):
         self.acquisition['status'] = 'failed'
         self.assertIn('acquisition incomplete or failed', self.run_review()['blockers'])
+
+    def test_export_failure_leaves_no_partial_destination(self):
+        from unittest.mock import patch
+        with patch('tools.review.shutil.copyfile', side_effect=OSError('injected disk error')):
+            with self.assertRaises(OSError):
+                self.run_review()
+        self.assertFalse((self.root / 'review').exists())
+        self.assertEqual([], list(self.root.glob('.review-*')))
+
+    def test_stale_acquisition_evidence_blocked(self):
+        self.acquisition['candidateFiles'] = []
+        self.assertIn('acquisition evidence does not match candidate bytes', self.run_review()['blockers'])
 
     def test_manifest_strict_rejections(self):
         good = plan(self.data, None, 8, 26)['manifest']

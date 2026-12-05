@@ -258,3 +258,44 @@ Local validation: `python3 -m unittest discover -s tests -v`.
 - 25 local tests pass, including stale evidence, no-op output, rejection without
   payload export, strict previous manifest and non-clobbering review tests.
   Real public-runner outcomes for this revision must be recorded separately.
+
+## Verified runner outcome — 2026-12-05T23:08:00Z UTC
+
+Commit `40f70ee` passed public-runner [run 47580317876](https://github.com/elite5x/X-Security_OTA/actions/runs/47580317876):
+
+- `contract-tests`: PASS (25 tests at that commit).
+- `android-baseline`: PASS (4 minutes), running the actual pinned Client
+  `:app:testStandardDebugUnitTest :app:assembleStandardDebug` tasks.
+- JUnit artifact: `pinned-client-baseline-47580317876`, GitHub artifact ID
+  `15958077164`. Individual test count is not claimed: log retrieval redirects
+  to a host blocked by this sandbox. The runner's job success is confirmed.
+- `acquire-and-qualify`, `endpoint-probe`: SKIPPED, not passed.
+- Attempt to dispatch unsigned real evaluation with `evaluate=true` returned
+  **HTTP 403 Resource not accessible by integration**. This is a workflow-dispatch
+  permission blocker, not an upstream compatibility result. No repository
+  variable, secret, environment, branch or release was changed to bypass it.
+
+The pinned Client baseline does NOT compile/run our injected external parser
+qualification class; that still requires the acquisition job. It also does NOT
+implement the independent Client URL/ETag/UI integration.
+
+Latest local test suite is **27 PASS** after adding acquisition hash binding and
+injected disk-failure cleanup tests. Review bundles now bind both acquisition and
+parser evidence to candidate hashes. This revision's runner result must not be
+inferred from the earlier 25-test runner result.
+
+### Explicit remaining blockers for a usable feed
+
+1. Run unsigned acquisition/qualification with workflow dispatch permission and
+   inspect real CVD/Forge/parser/license reports; record exact candidate list.
+2. Complete Client integration in a separate assigned Client session/PR.
+3. Establish reviewed rule-level redistribution licenses and semantic equivalence;
+   no Full or ClamAV subset is currently approved for distribution.
+4. Select/test actual metadata and release endpoints with real signature/cache
+   behavior, including failed promotion/recovery. No stable channel is live.
+5. Validate production public key match and protected signing environment; only
+   after human first-release approval implement/enable signing and publication.
+
+No public release was signed/published. No background claim of overnight coding
+is made; GitHub jobs are observable independently and this status records only
+completed work/results.
