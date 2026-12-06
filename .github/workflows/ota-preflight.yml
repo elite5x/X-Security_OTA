@@ -51,16 +51,51 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Pinned Client baseline build and unit tests (not feed integration)
+      - name: Record clean diagnostic environment
         run: |
+          git rev-parse HEAD
+          git status --porcelain
+          java -version
+          printf 'Runner image: %s %s\n' "$ImageOS" "$ImageVersion"
           chmod +x gradlew
-          ./gradlew --no-daemon :app:testStandardDebugUnitTest :app:assembleStandardDebug
+      - name: Pinned Client unit tests with stacktrace
+        run: |
+          python3 - <<'PYDIAG'
+          import pathlib, subprocess, sys
+          command = ['./gradlew', '--no-daemon', '--console=plain', '--stacktrace', ':app:testStandardDebugUnitTest']
+          result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          pathlib.Path('diagnostic-unit.log').write_text(result.stdout)
+          print(result.stdout)
+          text = result.stdout[-14000:]
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          if result.returncode:
+              print('::error title=unit task failed::' + text)
+          sys.exit(result.returncode)
+          PYDIAG
+      - name: Pinned Client assemble with stacktrace
+        if: always()
+        run: |
+          python3 - <<'PYDIAG'
+          import pathlib, subprocess, sys
+          command = ['./gradlew', '--no-daemon', '--console=plain', '--stacktrace', ':app:assembleStandardDebug']
+          result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          pathlib.Path('diagnostic-assemble.log').write_text(result.stdout)
+          print(result.stdout)
+          text = result.stdout[-14000:]
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          if result.returncode:
+              print('::error title=assemble task failed::' + text)
+          sys.exit(result.returncode)
+          PYDIAG
       - name: Preserve baseline test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pinned-client-baseline-${{ github.run_id }}
-          path: app/build/test-results/**
+          path: |
+            app/build/test-results/**
+            diagnostic-unit.log
+            diagnostic-assemble.log
           if-no-files-found: warn
           retention-days: 7
   endpoint-probe:
