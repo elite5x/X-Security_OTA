@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+# Acquired databases, unsigned candidates and keys must not enter Git.
+work/
+*.cvd
+*.cld
+*.pem
+*.key

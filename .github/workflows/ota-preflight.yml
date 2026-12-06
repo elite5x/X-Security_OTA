@@ -1,0 +1,186 @@
+name: OTA Infrastructure v1 candidate evaluation
+on:
+  schedule:
+    - cron: '0 9,18 * * *'
+  workflow_dispatch:
+    inputs:
+      evaluate:
+        description: 'Run real unsigned upstream evaluation (never sign/publish)'
+        type: boolean
+        default: false
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ota-candidates-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  contract-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -v
+      - name: Describe channel state without a deliberately failing cron
+        env:
+          ACQUISITION_ENABLED: ${{ vars.OTA_ACQUISITION_ENABLED }}
+        run: |
+          if [ "$ACQUISITION_ENABLED" != true ]; then
+            echo '::notice::OTA acquisition is disabled. No upstream check performed; this is not a healthy-feed result.'
+          fi
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## Channel state: not published
+          This workflow evaluates candidates only; signing/publication is disabled.
+          Acquisition runs only with OTA_ACQUISITION_ENABLED=true, outside PRs.
+          Missing opt-in is a disabled state, not successful feed qualification.
+          First release requires candidate review and human approval.
+          GitHub schedules may be delayed/skipped; exact times are not guaranteed.
+          EOF
+  android-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: elite5x/X-Security
+          ref: 16b3ee35a403dc9a1c9722c3d82178a7b36a218c
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Record clean diagnostic environment
+        run: |
+          git rev-parse HEAD
+          git status --porcelain
+          java -version
+          printf 'Runner image: %s %s\n' "$ImageOS" "$ImageVersion"
+          chmod +x gradlew
+      - name: Pinned Client unit tests with stacktrace
+        run: |
+          python3 - <<'PYDIAG'
+          import pathlib, subprocess, sys
+          command = ['./gradlew', '--no-daemon', '--console=plain', '--stacktrace', ':app:testStandardDebugUnitTest']
+          result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          pathlib.Path('diagnostic-unit.log').write_text(result.stdout)
+          print(result.stdout)
+          marker = result.stdout.find('FAILURE:')
+          text = result.stdout[marker:marker + 3600] if marker >= 0 else result.stdout[-3600:]
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          if result.returncode:
+              print('::error title=unit task failed::' + text)
+          sys.exit(result.returncode)
+          PYDIAG
+      - name: Pinned Client assemble with stacktrace
+        if: always()
+        run: |
+          python3 - <<'PYDIAG'
+          import pathlib, subprocess, sys
+          command = ['./gradlew', '--no-daemon', '--console=plain', '--stacktrace', ':app:assembleStandardDebug']
+          result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          pathlib.Path('diagnostic-assemble.log').write_text(result.stdout)
+          print(result.stdout)
+          marker = result.stdout.find('FAILURE:')
+          text = result.stdout[marker:marker + 3600] if marker >= 0 else result.stdout[-3600:]
+          text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          if result.returncode:
+              print('::error title=assemble task failed::' + text)
+          sys.exit(result.returncode)
+          PYDIAG
+      - name: Preserve baseline test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pinned-client-baseline-${{ github.run_id }}
+          path: |
+            app/build/test-results/**
+            diagnostic-unit.log
+            diagnostic-assemble.log
+          if-no-files-found: warn
+          retention-days: 7
+  endpoint-probe:
+    if: github.event_name != 'pull_request' && vars.OTA_METADATA_PROBE_URL != ''
+    needs: contract-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Probe real 200 to 304 and client redirect budget
+        env:
+          PROBE_URL: ${{ vars.OTA_METADATA_PROBE_URL }}
+        run: python3 -m tools.probe_metadata "$PROBE_URL"
+  acquire-and-qualify:
+    if: github.event_name != 'pull_request' && (vars.OTA_ACQUISITION_ENABLED == 'true' || inputs.evaluate == true)
+    needs: contract-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: elite5x/X-Security
+          ref: 16b3ee35a403dc9a1c9722c3d82178a7b36a218c
+          path: work/client
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore FreshClam state (untrusted; every container reverified)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: work/clam-state
+          key: clam-cvd-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            clam-cvd-v1-${{ github.ref_name }}-
+      - name: Install distribution ClamAV tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav clamav-freshclam
+          sudo systemctl stop clamav-freshclam || true
+          mkdir -p work/clam-state
+      - name: Synchronize CVD and acquire fixed YARA Forge Full data
+        run: python3 -m tools.acquire --state work/clam-state --output work/evaluation
+      - name: Save synchronization state even when candidate qualification fails
+        if: always() && hashFiles('work/clam-state/*.cvd') != ''
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: work/clam-state
+          key: clam-cvd-v1-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Run pinned Android parser qualification and build/unit tests
+        if: always() && hashFiles('work/evaluation/candidate/*') != ''
+        env:
+          XSEC_CANDIDATE: ${{ github.workspace }}/work/evaluation/candidate
+        run: |
+          cp tools/ParserQualificationTest.kt work/client/app/src/test/java/org/xsecurity/scanner/definitions/
+          cd work/client
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testStandardDebugUnitTest :app:assembleStandardDebug
+      - name: Build immutable unsigned human-review report
+        if: always() && hashFiles('work/evaluation/acquisition.json') != ''
+        run: python3 -m tools.review --evaluation work/evaluation --output work/review --min-app 25
+      - name: Preserve evaluation report (never deployable artifacts)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unapproved-evaluation-${{ github.run_id }}
+          path: |
+            work/review/*.json
+            work/evaluation/acquisition.json
+            work/evaluation/parser-qualification.json
+            work/client/app/build/test-results/**
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Candidate summary
+        if: always()
+        run: |
+          echo '## Evaluation only — no signed candidate or public release' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Read acquisition and parser reports. Full requires per-rule license and semantic audit; counters alone cannot authorize publication.' >> "$GITHUB_STEP_SUMMARY"
+# Deliberately NO signing/write job. Matching trusted public key, protected
+# environment and explicit first-release approval are not established yet.
