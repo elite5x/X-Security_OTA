@@ -78,7 +78,7 @@ jobs:
               text = data.decode('utf-8', errors='replace')
               lines = text.splitlines()
               selected = [line for line in lines if re.search(r'FAILURE|What went wrong|Execution failed|Could not|Caused by:|BUILD FAILED|Exception|error:|> Task .*FAILED', line)]
-              excerpt = '\n'.join(selected)[-24000:]
+              excerpt = '\n'.join(selected[:12] + selected[-4:])[:3600]
               if not excerpt:
                   raise ValueError('no diagnostic error markers in original log')
               excerpt = excerpt.replace(token, '[REDACTED]')
