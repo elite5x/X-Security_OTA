@@ -38,6 +38,59 @@ jobs:
           First release requires candidate review and human approval.
           GitHub schedules may be delayed/skipped; exact times are not guaranteed.
           EOF
+  inspect-original-log:
+    # Diagnostic read only: no checkout, no acquisition, no write permissions.
+    permissions:
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read original failed job on runner and expose relevant error lines
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYLOG'
+          import os, re, sys, urllib.request, urllib.error
+          from urllib.parse import urlsplit
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          token = os.environ['GH_READ_TOKEN']
+          url = 'https://api.github.com/repos/elite5x/X-Security_OTA/actions/jobs/145864521907/logs'
+          req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+          try:
+              try:
+                  response = urllib.request.build_opener(NoRedirect).open(req, timeout=60)
+              except urllib.error.HTTPError as redirect:
+                  if redirect.code != 302:
+                      raise
+                  target = redirect.headers['Location']
+                  p = urlsplit(target)
+                  if (p.scheme != 'https' or p.username or p.password or p.port not in (None, 443)
+                          or not re.fullmatch(r'productionresults[a-z0-9]+\.blob\.core\.windows\.net', p.hostname or '')):
+                      raise ValueError('unexpected diagnostic log host')
+                  # Fresh opener, no Authorization header forwarded to log storage.
+                  response = urllib.request.build_opener(NoRedirect).open(target, timeout=60)
+              with response:
+                  data = response.read(32 * 1024 * 1024 + 1)
+              if len(data) > 32 * 1024 * 1024:
+                  raise ValueError('diagnostic log cap exceeded')
+              text = data.decode('utf-8', errors='replace')
+              lines = text.splitlines()
+              selected = [line for line in lines if re.search(r'FAILURE|What went wrong|Execution failed|Could not|Caused by:|BUILD FAILED|Exception|error:|> Task .*FAILED', line)]
+              excerpt = '\n'.join(selected)[-24000:]
+              if not excerpt:
+                  raise ValueError('no diagnostic error markers in original log')
+              excerpt = excerpt.replace(token, '[REDACTED]')
+              # Strip any signed request URLs and workflow-command control characters.
+              excerpt = re.sub(r'https?://[^\s]+', '[URL omitted]', excerpt)
+              escaped = excerpt.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::notice title=Original job 145864521907 error excerpt::' + escaped)
+          except Exception as error:
+              # Do not print exception strings: they can contain signed log URLs.
+              print('::error title=Original log diagnostic blocked::' + type(error).__name__)
+              sys.exit(1)
+          PYLOG
   android-baseline:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
