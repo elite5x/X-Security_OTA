@@ -1,3 +1,64 @@
+# Latest baseline diagnosis — 2026-12-06T07:17:51Z UTC
+
+Scope remains frozen to candidate/feed tools. Client mirror integration and the
+production signing/publication chain are NOT complete. No release or merge.
+
+## Original failure: infrastructure dependency rate limiting
+
+Mirror commit **3c2a78b83da2658c613a698eef30afd20bd7a424**, run
+[47580790729](https://github.com/elite5x/X-Security_OTA/actions/runs/47580790729),
+Android job **145864521907** remains **FAILURE**. Annotations alone only said
+exit 1 and missing reports; they were NOT used to infer the cause.
+
+The original log was retrieved from a clean GitHub runner by a temporary,
+isolated `actions: read` diagnostic job. Evidence is preserved in the
+[original-log annotation](https://github.com/elite5x/X-Security_OTA/actions/runs/47621884632/job/145995247383):
+
+```text
+FAILURE: Build failed with an exception.
+* What went wrong:
+> Could not resolve all artifacts for configuration ':classpath'.
+  > Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.24.
+    > Could not GET '[URL omitted]' Received status code 429 from server: Too Many Requests
+  > Could not resolve org.jetbrains.kotlin:kotlin-reflect:1.9.22.
+    > Could not GET '[URL omitted]' Received status code 429 from server: Too Many Requests
+BUILD FAILED in 1m 27s
+```
+
+This is build classpath dependency resolution during configuration, before the
+requested unit/assemble tasks execute, not a demonstrated Kotlin source or test
+assertion failure. Other dependency downloads received the same 429. The
+repository host is intentionally not inferred from redacted URLs.
+
+## Reproduction / retries, kept separate from original result
+
+- Original combined command: `./gradlew --no-daemon :app:testStandardDebugUnitTest :app:assembleStandardDebug`.
+- Original-run rerun API request was **403 Resource not accessible by integration**;
+  it did NOT retry the original SHA. Permissions were not expanded to enable
+  rerun or CVD/Forge evaluation.
+- A fresh ubuntu-24.04 runner with Temurin JDK17 checked out the identical Client
+  commit **16b3ee35a403dc9a1c9722c3d82178a7b36a218c**, with no source modifications.
+  Diagnostic mirror commit **d43091f7785e7bb62445bcb1ec33000ceb4735aa**,
+  [run 47621476194](https://github.com/elite5x/X-Security_OTA/actions/runs/47621476194),
+  passed both commands separately:
+  - `./gradlew --no-daemon --console=plain --stacktrace :app:testStandardDebugUnitTest`
+  - `./gradlew --no-daemon --console=plain --stacktrace :app:assembleStandardDebug`
+- Another diagnostic run **47621835992** at mirror SHA
+  **532d9eaa292b7fcbe7f1acdcc745aac57074271f** failed both separate steps; no success
+  is claimed for it. Its long tail annotations were truncated, so they are not
+  treated as independent proof of a specific dependency failure.
+- No Client code fix or dependency-version change is justified by this evidence.
+  CI now retains full per-task stacktrace logs as artifacts and exposes a short
+  FAILURE header annotation instead of losing the root error in stacktrace tails.
+- Temporary original-log retrieval and its job-specific Actions read permission
+  have been removed after preserving evidence. All remaining workflow jobs use
+  the original contents:read permission; acquisition permissions are unchanged.
+
+Final HEAD CI outcome after this diagnostic cleanup must be read from the PR
+checks / final audit comment; earlier successful runs are not its substitute.
+
+---
+
 # Infrastructure v1 progress — 2026-12-05 UTC
 
 Updated at 2026-12-05T13:37:49Z (actual sandbox UTC clock).
